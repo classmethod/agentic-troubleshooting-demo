@@ -6,17 +6,18 @@ description: >
   スタックトレース、障害調査、本番のエラー確認などでは、このスキルに沿って aws CLI で調査する。
   メトリクスだけでなく、期間を切ったエラー抽出、件数推移、ストリーム偏りまで含めたログ調査に使う。
 user-invocable: true
-allowed-tools: Bash(aws logs *)
+allowed-tools: Bash(aws logs describe-log-groups *), Bash(aws logs start-query *), Bash(aws logs get-query-results *), Bash(aws logs filter-log-events *)
 ---
 
 CloudWatch Logs Insights を主に使い、ログを検索・分析し、エラーや異常のレポートを生成する。
 
-**前提:** AWS CLI が認証済みで `aws logs` が実行できること。リージョンはプロファイルのデフォルトか、引数の `region`。
+**前提:** AWS CLI が認証済みで `aws logs` が実行できること。リージョンは引数の `region` か、省略時は `ap-northeast-1`。
 
 ## 使用例
 
 ```text
-/investigate-cloudwatch log_group=/aws/lambda/workshop-demo-fn --profile workshop
+/investigate-cloudwatch log_group=/aws/lambda/workshop-demo-fn
+/investigate-cloudwatch log_group=/aws/lambda/workshop-demo-fn start="2027-01-15 10:00" end="2027-01-15 11:00"
 ```
 
 ## 引数
@@ -24,8 +25,10 @@ CloudWatch Logs Insights を主に使い、ログを検索・分析し、エラ�
 - `log_group`（任意）: ロググループ名。省略時はロググループ一覧を取得し、ユーザーに選んでもらう
 - `log_groups`（任意）: 複数グループをまとめて調べる名前のリスト。指定時は複数グループ向け Insights を優先
 - `query`（任意）: カスタム Insight クエリ。省略時はエラー系キーワードのデフォルトクエリを使用
-- `time_range`（任意）: 検索範囲（分）。デフォルト 30
-- `region`（任意）: AWS リージョン。省略時は CLI のデフォルト
+- `start`（任意）: 検索範囲の開始日時。JST の `YYYY-MM-DD HH:MM` で指定
+- `end`（任意）: 検索範囲の終了日時。JST の `YYYY-MM-DD HH:MM` で指定。`start` だけが指定された場合は現在時刻
+- `time_range`（任意）: 検索範囲（分）。デフォルト 30。`start` が指定された場合は使わない
+- `region`（任意）: AWS リージョン。省略時は `ap-northeast-1`
 
 ## ステップ 1: ロググループの決定
 
@@ -37,7 +40,7 @@ CloudWatch Logs Insights を主に使い、ログを検索・分析し、エラ�
 aws logs describe-log-groups --query 'logGroups[].logGroupName' --output text
 ```
 
-`region` が指定された場合は `--region` オプションを付与する。
+各コマンドに `--region` オプションを付与する。`region` が省略された場合は `ap-northeast-1` を指定する。
 
 ```bash
 aws logs describe-log-groups --query 'logGroups[].logGroupName' --output text --region ap-northeast-1
@@ -47,7 +50,21 @@ aws logs describe-log-groups --query 'logGroups[].logGroupName' --output text --
 
 ## ステップ 2: 時間範囲の計算
 
-`date +%s` で現在時刻の UNIX タイムスタンプ（秒）を取得し、`time_range` 分を減算して開始時刻を算出する。
+`start` が指定された場合は、`start` と `end` の日時を JST として UNIX タイムスタンプ（秒）に換算する。
+
+```bash
+START_TIME=$(TZ=Asia/Tokyo date -d '2027-01-15 10:00' +%s)
+END_TIME=$(TZ=Asia/Tokyo date -d '2027-01-15 11:00' +%s)
+```
+
+macOS では `date -d` が使えないので、次の形にする。書式に秒を含めないと、秒が現在時刻の秒で埋まるので、日時の末尾に `:00` を付けて秒まで指定する。
+
+```bash
+START_TIME=$(TZ=Asia/Tokyo date -j -f '%Y-%m-%d %H:%M:%S' '2027-01-15 10:00:00' +%s)
+END_TIME=$(TZ=Asia/Tokyo date -j -f '%Y-%m-%d %H:%M:%S' '2027-01-15 11:00:00' +%s)
+```
+
+`start` が指定されていない場合は、`date +%s` で現在時刻の UNIX タイムスタンプ（秒）を取得し、`time_range` 分を減算して開始時刻を算出する。
 
 ```bash
 END_TIME=$(date +%s)
@@ -86,7 +103,7 @@ fields @timestamp, @message, @logStream
 件数・時間の偏りを見る集計。以下のいずれかに該当する場合に実行する:
 
 - メインクエリのヒット件数が 10 件以上
-- `time_range` が 30 分を超えている
+- 検索範囲が 30 分を超えている
 - ユーザーが「推移を見たい」「いつから発生しているか」などを明示している
 
 該当しない場合は省略し、レポートの「時間帯・件数推移」セクションも省略する。
@@ -128,7 +145,7 @@ aws logs start-query \
 
 `query` が指定された場合は `--query-string` にその文字列を使う。
 
-`region` が指定された場合は `start-query` と `get-query-results` に `--region` を付ける。
+`start-query` と `get-query-results` にも `--region` を付ける。
 
 レスポンスの `queryId` を控える。
 
@@ -252,7 +269,7 @@ done
 
 ## 補足: filter-log-events（スポット確認）
 
-Insights 以外に直近だけ素早く見る場合。開始・終了は **Unix ミリ秒** なので秒に 1000 を掛ける。
+Insights 以外に素早く見る場合。開始・終了は **Unix ミリ秒** なので秒に 1000 を掛ける。
 
 ```bash
 aws logs filter-log-events \

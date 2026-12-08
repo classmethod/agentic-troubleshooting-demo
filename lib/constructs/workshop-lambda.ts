@@ -39,7 +39,7 @@ export class WorkshopLambda extends Construct {
     // （Lambda が自動作成するロググループは CloudFormation 管理外となり削除されずに残るため）
     const logGroup = new logs.LogGroup(this, 'LogGroup', {
       logGroupName: `/aws/lambda/workshop-${props.userId}-fn`,
-      retention: logs.RetentionDays.ONE_WEEK,
+      retention: logs.RetentionDays.ONE_YEAR,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 

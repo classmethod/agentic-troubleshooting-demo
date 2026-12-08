@@ -1,2 +1,2 @@
-- aws cliを使用する場合、以下のようにprofileはworkshopを使用してください
-  - AWS_PROFILE=workshop aws logs
+- aws cliを使用する場合、プロファイルは指定せず、リージョンはap-northeast-1を使用してください
+  - aws logs describe-log-groups --region ap-northeast-1

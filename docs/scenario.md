@@ -1,94 +1,50 @@
-# 障害シナリオ
+# 障害シナリオ（CodeCommit 版）
 
 Lambda でエラーが発生するため調査を行う。
 
-Stage 4 で参加者か講師が以下のコマンドで暫定対応する想定。
+関数 `workshop-demo-fn` は、環境変数 `SSM_PARAM_NAME` の SSM パラメータを取得する。PR でパラメータ名が `/workshop/demo/test_key` から `/workshop/demo/test-key` に変わり、存在しないパラメータを参照して失敗するようになった。
+
+## 前提
+
+- 講師が事前に、CodeCommit への持ち込み、デプロイ、関数の実行を済ませている（手順は `README.md`）。
+- 参加者は code-server のロールの認証情報を使う。アクセスキーの設定（`aws configure`）は行わない。
+- code-server に git-remote-codecommit が入っている。
+- 参加者は関数を実行しない。講師が関数を実行した期間を、開始と終了の日時で指定して調べる。
+- 参加者は AWS 上のリソースを変更しない。
+
+## 準備
 
 ```bash
-# 講師のみ
-aws ssm put-parameter \
-  --name /workshop/<userId>/test-key \
-  --type String \
-  --value "..." \
-  --region ap-northeast-1
-
-# ユーザー単位
-aws ssm put-parameter \
-  --name /workshop/<userId>/test-key \
-  --type String \
-  --value "..." \
-  --region ap-northeast-1
-```
-
-参加者 IAM ユーザは別途 CLI で作成し、`WorkshopParticipantPolicy`（`WorkshopSharedStack` が出力）をアタッチする。`<userId>` は IAM ユーザ名・参加者スタック `SampleCodeStack-<userId>` のサフィックスと一致させる必要がある（`${aws:username}` で SSM / Lambda / Logs をスコープしているため）。
-
-```bash
-export USER_NAME="alice"
-aws iam create-user --user-name $USER_NAME
-aws iam attach-user-policy \
-  --user-name $USER_NAME \
-  --policy-arn <WorkshopParticipantPolicyArn>
-aws iam create-access-key --user-name $USER_NAME
-```
-
-設定側：
-
-```bash
-aws configure
-
-AWS Access Key ID [None]: csv の Access key ID
-# Enter
-AWS Secret Access Key [None]: csv の Secret access key
-# Enter
-Default region name [None]: 未入力
-ap-northeast-1
-Default output format [None]: 未入力
-json
+git clone codecommit::ap-northeast-1://<CodeCommit のリポジトリ名>
 ```
 
 疎通確認
 
 ```bash
-aws cloudwatch describe-alarms --alarm-names "workshop-<userId>-fn-error-alarm"
+aws logs describe-log-groups \
+  --log-group-name-prefix /aws/lambda/workshop-demo-fn \
+  --region ap-northeast-1
 ```
 
-## Stage 6: 間欠障害（EXPERIMENTAL_MODE フラグの誤ロールアウト）
+## 調査
 
-Stage 4 で typo を解消し、Lambda が成功する状態になっている前提の発展シナリオ。
+講師から伝えられた期間を `start` と `end` に指定する。
 
-実験的フィーチャーフラグ `EXPERIMENTAL_MODE=on` を有効にすると、ある経路が **約 30% の確率で失敗** する間欠障害が発生する。さらに毎回 **無関係な良性 WARN**（`deprecated config key 'legacyTimeout' ignored`）が出力され、ノイズになる。
+```text
+/investigate-incident repo=<CodeCommit のリポジトリ名> log_group=/aws/lambda/workshop-demo-fn start="YYYY-MM-DD HH:MM" end="YYYY-MM-DD HH:MM"
+```
 
-- 常時失敗ではなく間欠（約 30%）である点を、Logs Insights の集計で切り分けるのが調査のポイント
-- WARN は故障原因ではない（赤いニシン）
-- 根本原因は Lambda の環境変数 `EXPERIMENTAL_MODE=on`。関数設定の確認と、フラグを有効化した PR の相関で特定する
+調査する日は、PR のマージとエラーの発生から日数が空いている。原因の PR は、時刻の近さではなく、差分の内容とエラーメッセージの内容の対応で特定する。
 
-### 講師: 発火（Stage 6 開始時）
+## Stage 4: 修正
+
+ローカルのコードでパラメータ名を直し、差分を確かめるところまでを行う。push とデプロイは行わない。
 
 ```bash
-# 単体
-./toggle-experimental.sh on alice
-# 複数人まとめて
-./toggle-experimental.sh on alice bob charlie
-
-# トラフィックを流してログ/メトリクスを溜める
-while true; do ./auto-invoke-lambda.sh alice; sleep 60; done
+# lib/constructs/workshop-lambda.ts の SSM_PARAM_NAME を test_key に戻したあと
+git diff
 ```
 
-### 受講者: 暫定対応（ask モードで実行）
+## Stage 6: 間欠障害
 
-`EXPERIMENTAL_MODE` を `off` に戻す。`update-function-configuration` は環境変数を丸ごと置き換えるため、既存の `APP_NAME` / `SSM_PARAM_NAME` を残したまま更新する。
-
-```bash
-# まず現在の環境変数を確認
-aws lambda get-function-configuration \
-  --function-name workshop-<userId>-fn \
-  --query 'Environment.Variables'
-
-# EXPERIMENTAL_MODE だけ off に戻す（他の env は残す）
-aws lambda update-function-configuration \
-  --function-name workshop-<userId>-fn \
-  --environment "Variables={APP_NAME=workshop-<userId>,SSM_PARAM_NAME=/workshop/<userId>/test-key,EXPERIMENTAL_MODE=off}"
-```
-
-反映後、数回 invoke してエラー率が 0 に戻ることを確認する。
-
+CodeCommit 版では行わない見込み。関数を共用し、参加者が AWS 上のリソースを変更しないので、SSM パラメータの取得の失敗が解消されない。この状態では `EXPERIMENTAL_MODE` による間欠的な失敗は現れないと推測している（未検証）。

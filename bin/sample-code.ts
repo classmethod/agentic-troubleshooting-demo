@@ -21,8 +21,12 @@ const env = {
   account: process.env.CDK_DEFAULT_ACCOUNT,
 };
 
-// 全参加者で共有するスタック（参加者ポリシーは ${aws:username} スコープのため 1 つで足りる）
-new WorkshopSharedStack(app, 'WorkshopSharedStack', { env });
+// 参加者が clone と PR の調査を行う CodeCommit のリポジトリ名。
+// `--context codeCommitRepositoryName=<リポジトリ名>` で渡す。省略時は参加者ポリシーに CodeCommit の権限を含めない。
+const codeCommitRepositoryName = app.node.tryGetContext('codeCommitRepositoryName') as string | undefined;
+
+// 全参加者で共有するスタック（参加者用の読み取り専用ポリシー）
+new WorkshopSharedStack(app, 'WorkshopSharedStack', { env, participantIds, codeCommitRepositoryName });
 
 // 参加者ごとに独立したスタックを生成（別々のログ・Lambda を持つ）
 for (const userId of participantIds) {

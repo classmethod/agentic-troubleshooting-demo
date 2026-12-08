@@ -15,6 +15,7 @@ for USER_NAME in "${USER_NAMES[@]}"; do
 
   aws lambda invoke \
     --function-name "$FUNCTION_NAME" \
+    --region ap-northeast-1 \
     --payload '{}' \
     --cli-binary-format raw-in-base64-out \
     /dev/null > /dev/null

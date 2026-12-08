@@ -26,6 +26,7 @@ for USER_NAME in "${USER_NAMES[@]}"; do
 
   aws lambda update-function-configuration \
     --function-name "$FUNCTION_NAME" \
+    --region ap-northeast-1 \
     --environment "Variables={APP_NAME=workshop-${USER_NAME},SSM_PARAM_NAME=/workshop/${USER_NAME}/test-key,EXPERIMENTAL_MODE=${MODE}}" \
     --output text --query 'Environment.Variables'
 
