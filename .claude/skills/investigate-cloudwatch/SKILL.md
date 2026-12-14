@@ -6,6 +6,9 @@ description: >
   スタックトレース、障害調査、本番のエラー確認などでは、このスキルに沿って aws CLI で調査する。
   メトリクスだけでなく、期間を切ったエラー抽出、件数推移、ストリーム偏りまで含めたログ調査に使う。
 user-invocable: true
+# ユーザーが /スキル名 で明示的に呼び出したときだけ起動する（Claude が自分の判断で呼び出すことはない）。
+# ワークショップの Stage 1 で、スキルを使わずに AWS CLI を組み立てる体験を確実にするための設定。
+disable-model-invocation: true
 allowed-tools: Bash(aws logs describe-log-groups *), Bash(aws logs start-query *), Bash(aws logs get-query-results *), Bash(aws logs filter-log-events *)
 ---
 
